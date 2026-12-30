@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  security-check:
+    runs-on: [self-hosted, macOS, ARM64, fluent-display-mac]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Security gate
+        run: ./scripts/security-check.sh
+
+  macos-dmg:
+    needs: security-check
+    runs-on: [self-hosted, macOS, ARM64, fluent-display-mac]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build DMG
+        run: ./scripts/build-dmg.sh
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluent-display-macos-dmg
+          path: host/macos/build/FluentDisplay-*.dmg
+
+  windows-exe:
+    needs: security-check
+    runs-on: [self-hosted, windows, X64, fluent-display-win]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        working-directory: client/windows
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build Release
+        working-directory: client/windows
+        run: cmake --build build --config Release --parallel
+      - name: Unit tests
+        working-directory: client/windows
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Upload Windows exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluent-display-windows
+          path: client/windows/build/Release/fluent-display.exe
+
+  android-apk:
+    needs: security-check
+    runs-on: [self-hosted, macOS, ARM64, fluent-display-mac]
+    env:
+      JAVA_HOME: /opt/homebrew/opt/openjdk@17
+      ANDROID_SDK_ROOT: /Users/example/Library/Android/sdk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure local SDK path
+        working-directory: client/android
+        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+      - name: Unit tests + debug APK
+        working-directory: client/android
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluent-display-android-debug
+          path: client/android/app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    needs: [security-check, macos-dmg, windows-exe, android-apk]
+    runs-on: [self-hosted, macOS, ARM64, fluent-display-mac]
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create GitHub release with artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 &&             gh release upload "$GITHUB_REF_NAME" $(find artifacts -type f) -R "$GITHUB_REPOSITORY" --clobber ||             gh release create "$GITHUB_REF_NAME" $(find artifacts -type f) -R "$GITHUB_REPOSITORY" --title "Fluent Display $GITHUB_REF_NAME" --generate-notes

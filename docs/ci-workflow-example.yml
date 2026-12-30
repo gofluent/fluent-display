@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  macos-host:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Build (debug)
+        working-directory: host/macos
+        run: swift build
+      - name: Unit tests (hardware tests skip without GUI/permission)
+        working-directory: host/macos
+        run: swift test
+      - name: Release build + app bundle
+        run: ./scripts/build-macos.sh
+        continue-on-error: true
+
+  windows-client:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for Windows client
+        id: check
+        shell: pwsh
+        run: |
+          if (Test-Path "client/windows/CMakeLists.txt") { "present=true" >> $env:GITHUB_OUTPUT } else { "present=false" >> $env:GITHUB_OUTPUT }
+      - name: Configure
+        if: steps.check.outputs.present == 'true'
+        working-directory: client/windows
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build
+        if: steps.check.outputs.present == 'true'
+        working-directory: client/windows
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        if: steps.check.outputs.present == 'true'
+        working-directory: client/windows
+        run: ctest --test-dir build -C Release --output-on-failure

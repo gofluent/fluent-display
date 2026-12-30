@@ -1,0 +1,30 @@
+# macOS / Swift
+.DS_Store
+host/macos/.build/
+host/macos/.swiftpm/
+host/macos/build/
+*.xcuserstate
+xcuserdata/
+
+# Windows / CMake
+client/windows/build/
+client/windows/out/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.lib
+*.exp
+*.vcxproj*
+*.sln
+.vs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors
+.idea/
+.vscode/
